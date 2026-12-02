@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PulseBoard</title>
+  <style>
+    :root {
+      --page: #F4F5F7;
+      --card: #FFFFFF;
+      --column: #EBECF0;
+      --text: #172B4D;
+      --muted: #5E6C84;
+      --border: #DFE1E6;
+      --blue: #0052CC;
+      font: 15px system-ui, sans-serif;
+      color: var(--text);
+      background: var(--page);
+    }
+    * { box-sizing: border-box; }
+    body, h1, h2, h3, p { margin: 0; }
+    button, input, select, textarea { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    button:disabled { opacity: .6; cursor: wait; }
+    :focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+    [hidden] { display: none !important; }
+    .top, aside, .card, dialog { background: var(--card); }
+    .top, .heading, .row, .actions {
+      display: flex; align-items: center; gap: 10px;
+    }
+    .top { padding: 14px 22px; border-bottom: 1px solid var(--border); justify-content: space-between; }
+    .brand { font-size: 19px; font-weight: 750; }
+    .mark {
+      display: inline-grid; place-items: center; width: 32px; height: 32px;
+      margin-right: 7px; border-radius: 8px; background: var(--blue); color: white;
+    }
+    .layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: calc(100vh - 62px); }
+    aside { padding: 20px 14px; border-right: 1px solid var(--border); }
+    aside .row, .heading { justify-content: space-between; flex-wrap: wrap; }
+    #boards { display: grid; gap: 5px; margin-top: 12px; }
+    #boards button { text-align: left; overflow-wrap: anywhere; }
+    #boards [aria-current="true"] { background: #E8F0FC; color: var(--blue); border-color: #CCDDF7; }
+    main { min-width: 0; padding: clamp(16px, 4vw, 44px); }
+    .heading { border-bottom: 1px solid var(--border); padding-bottom: 18px; margin-bottom: 20px; }
+    h1 { font-size: clamp(24px, 5vw, 34px); overflow-wrap: anywhere; }
+    h2, h3 { font-size: 15px; overflow-wrap: anywhere; }
+    #description { margin-top: 5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .muted, small, .meta { color: var(--muted); }
+    button { padding: 7px 10px; background: var(--card); border: 1px solid var(--border); border-radius: 7px; }
+    button:hover { background: var(--page); }
+    .primary, .primary:hover { background: var(--blue); color: white; border-color: var(--blue); }
+    .primary:hover { filter: brightness(.9); }
+    .danger { color: #A52A20; }
+    .actions { flex-wrap: wrap; }
+    .columns {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+      align-items: start; gap: 14px;
+    }
+    .column { min-width: 0; padding: 12px; background: var(--column); border: 1px solid var(--border); border-radius: 12px; }
+    .column .row { margin-bottom: 12px; }
+    .column .row button { margin-left: auto; }
+    .column.drag-over { outline: 2px dashed var(--blue); outline-offset: -2px; }
+    .card { padding: 13px; margin-bottom: 8px; border: 1px solid var(--border); border-radius: 8px; cursor: grab; }
+    .card p { margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .task-title { border: 0; background: transparent; padding: 0; text-align: left; font-weight: 700; overflow-wrap: anywhere; }
+    .task-title:hover { color: var(--blue); text-decoration: underline; }
+    .meta { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; margin-top: 8px; font-size: 12px; overflow-wrap: anywhere; }
+    .empty { padding: 18px; border: 1px dashed #A9B4C5; border-radius: 8px; text-align: center; margin-bottom: 8px; }
+    dialog { width: min(440px, calc(100% - 28px)); border: 1px solid var(--border); border-radius: 12px; padding: 22px; color: var(--text); }
+    dialog::backdrop { background: #172B4D66; }
+    label { display: grid; gap: 5px; margin-top: 12px; font-weight: 600; }
+    input, textarea, select { width: 100%; padding: 8px; border: 1px solid #A9B4C5; border-radius: 6px; background: var(--card); }
+    textarea { resize: vertical; }
+    dialog .actions { justify-content: flex-end; margin-top: 16px; }
+    #error, #form-error { color: #A52A20; padding: 8px 0; }
+    @media (max-width: 700px) {
+      .layout { display: block; }
+      aside { border-right: 0; border-bottom: 1px solid var(--border); }
+      #boards { display: flex; flex-wrap: wrap; }
+    }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="mark" aria-hidden="true">▥</span>PulseBoard</div>
+    <small id="status" role="status">Connecting…</small>
+  </header>
+
+  <div class="layout">
+    <aside aria-label="Boards">
+      <div class="row">
+        <h2>Boards</h2>
+        <button id="new-board" class="primary">+ New board</button>
+      </div>
+      <div id="boards"></div>
+    </aside>
+    <main>
+      <p id="error" role="alert" hidden></p>
+      <header class="heading">
+        <div>
+          <h1 id="board-title">Boards</h1>
+          <p id="description" class="muted"></p>
+        </div>
+        <div id="board-actions" class="actions" hidden>
+          <button id="new-column" class="primary">+ Add column</button>
+          <button id="delete-board" class="danger">Delete board</button>
+        </div>
+      </header>
+      <p id="empty" class="empty muted" hidden></p>
+      <div id="columns" class="columns"></div>
+    </main>
+  </div>
+
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <form id="editor">
+      <h2 id="dialog-title"></h2>
+      <div id="fields"></div>
+      <p id="form-error" role="alert" hidden></p>
+      <div class="actions">
+        <button id="delete-task" class="danger" type="button" hidden>Delete task</button>
+        <button id="cancel" type="button">Cancel</button>
+        <button id="save" class="primary" type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const dragType = "application/x-pulseboard-task";
+    const dialog = $("dialog");
+    let selectedBoard = null;
+    let requestNumber = 0;
+
+    function element(tag, text, className) {
+      const node = document.createElement(tag);
+      if (text !== undefined) node.textContent = text;
+      if (className) node.className = className;
+      return node;
+    }
+
+    function button(text, action, className) {
+      const node = element("button", text, className);
+      node.type = "button";
+      node.onclick = action;
+      return node;
+    }
+
+    async function api(path, method = "GET", data) {
+      const response = await fetch(path, {
+        method,
+        headers: data ? { "Content-Type": "application/json" } : undefined,
+        body: data ? JSON.stringify(data) : undefined
+      });
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({}));
+        const message = result.detail;
+        throw new Error(typeof message === "string" ? message : message?.[0]?.msg || "Request failed.");
+      }
+      return response.status === 204 ? null : response.json();
+    }
+
+    function showError(target, message) {
+      $(target).hidden = !message;
+      $(target).textContent = message || "";
+    }
+
+    async function refresh(preferred = selectedBoard) {
+      selectedBoard = preferred;
+      const currentRequest = ++requestNumber;
+      try {
+        const query = preferred === null ? "" : "?board_id=" + preferred;
+        const data = await api("/api/workspace" + query);
+        if (currentRequest !== requestNumber) return;
+        selectedBoard = data.board?.id ?? null;
+        render(data);
+      } catch (error) {
+        if (currentRequest === requestNumber) showError("error", error.message);
+      }
+    }
+
+    function render({ boards, board, columns }) {
+      $("boards").replaceChildren(...boards.map((item) => {
+        const link = button(item.name, () => {
+          showError("error");
+          refresh(item.id);
+        });
+        link.setAttribute("aria-current", item.id === selectedBoard ? "true" : "false");
+        return link;
+      }));
+      $("board-title").textContent = board?.name || "Boards";
+      $("description").textContent = board?.description || "";
+      $("board-actions").hidden = !board;
+      $("empty").hidden = Boolean(columns.length);
+      $("empty").textContent = board
+        ? "Add a column to start organizing tasks."
+        : "Create a board to get started.";
+
+      if (board) {
+        $("new-column").onclick = () => openEditor("Add column", [
+          { name: "name", label: "Column name", required: true }
+        ], (data) => api("/api/boards/" + board.id + "/columns", "POST", data));
+        $("delete-board").onclick = () =>
+          removeItem("Delete this board and its tasks?", "/api/boards/" + board.id);
+      }
+      $("columns").replaceChildren(...columns.map((column) => renderColumn(column, columns)));
+    }
+
+    function renderColumn(column, columns) {
+      const lane = element("section", undefined, "column");
+      lane.setAttribute("aria-label", column.name);
+      const header = element("div", undefined, "row");
+      const remove = button("Delete", () =>
+        removeItem("Delete this column and its tasks?", "/api/columns/" + column.id), "danger");
+      remove.setAttribute("aria-label", "Delete column " + column.name);
+      header.append(element("h2", column.name), element("small", column.tasks.length), remove);
+      lane.append(header);
+
+      for (const task of column.tasks) {
+        const card = element("article", undefined, "card");
+        card.draggable = true;
+        card.ondragstart = (event) => event.dataTransfer.setData(dragType, task.id);
+        card.ondragend = () => {
+          document.querySelectorAll(".drag-over").forEach((node) => node.classList.remove("drag-over"));
+        };
+        card.append(button(task.title, () => editTask(columns, column.id, task), "task-title"));
+        if (task.description) card.append(element("p", task.description, "muted"));
+
+        const meta = element("div", undefined, "meta");
+        meta.append(
+          element("span", task.priority || "Medium"),
+          element("span", task.assignee || "Unassigned")
+        );
+        card.append(meta);
+        lane.append(card);
+      }
+
+      if (!column.tasks.length) lane.append(element("p", "No tasks yet", "empty muted"));
+      const add = button("+ Add task", () => editTask(columns, column.id));
+      add.setAttribute("aria-label", "Add task to " + column.name);
+      lane.append(add);
+
+      lane.ondragover = (event) => {
+        if (!event.dataTransfer.types.includes(dragType)) return;
+        event.preventDefault();
+        lane.classList.add("drag-over");
+      };
+      lane.ondragleave = (event) => {
+        if (!lane.contains(event.relatedTarget)) lane.classList.remove("drag-over");
+      };
+      lane.ondrop = async (event) => {
+        event.preventDefault();
+        lane.classList.remove("drag-over");
+        const id = Number(event.dataTransfer.getData(dragType));
+        if (!id || column.tasks.some((task) => task.id === id)) return;
+        try {
+          showError("error");
+          await api("/api/tasks/" + id, "PATCH", { column_id: column.id });
+          await refresh();
+        } catch (error) {
+          showError("error", error.message);
+        }
+      };
+      return lane;
+    }
+
+    function openEditor(title, fields, save, remove) {
+      $("dialog-title").textContent = title;
+      $("fields").replaceChildren(...fields.map((field) => {
+        const label = element("label", field.label);
+        const input = element(field.options ? "select" : field.multiline ? "textarea" : "input");
+        input.name = field.name;
+        input.required = !!field.required;
+        if (field.options) {
+          for (const [value, name] of field.options) input.add(new Option(name, value));
+        } else if (!field.multiline) {
+          input.maxLength = 255;
+        }
+        input.value = field.value ?? "";
+        label.append(input);
+        return label;
+      }));
+      showError("form-error");
+      $("delete-task").hidden = !remove;
+      $("delete-task").onclick = remove || null;
+
+      $("editor").onsubmit = async (event) => {
+        event.preventDefault();
+        $("save").disabled = true;
+        try {
+          showError("form-error");
+          const data = Object.fromEntries(new FormData(event.target));
+          const saved = await save(data);
+          dialog.close();
+          await refresh(saved?.boardId ?? selectedBoard);
+        } catch (error) {
+          showError("form-error", error.message);
+        } finally {
+          $("save").disabled = false;
+        }
+      };
+      dialog.showModal();
+      $("fields").querySelector("input, select, textarea").focus();
+    }
+
+    function editTask(columns, columnId, task) {
+      const priorities = [...new Set(["Low", "Medium", "High", task?.priority].filter(Boolean))];
+      const path = task ? "/api/tasks/" + task.id : "/api/tasks";
+      openEditor(task ? "Edit task" : "Add task", [
+        { name: "title", label: "Title", required: true, value: task?.title },
+        { name: "description", label: "Description (optional)", multiline: true, value: task?.description },
+        { name: "column_id", label: "Column", options: columns.map((col) => [col.id, col.name]), value: columnId },
+        { name: "priority", label: "Priority", options: priorities.map((name) => [name, name]), value: task?.priority || "Medium" },
+        { name: "assignee", label: "Assignee (optional)", value: task?.assignee }
+      ], (data) => api(path, task ? "PUT" : "POST", {
+        ...data,
+        column_id: Number(data.column_id),
+        assignee: data.assignee.trim() || "Unassigned"
+      }), task ? () => removeItem("Delete this task?", path) : null);
+    }
+
+    async function removeItem(message, path) {
+      if ($("save").disabled || !confirm(message)) return;
+      try {
+        showError("error");
+        await api(path, "DELETE");
+        if (dialog.open) dialog.close();
+        await refresh();
+      } catch (error) {
+        showError(dialog.open ? "form-error" : "error", error.message);
+      }
+    }
+
+    $("new-board").onclick = () => openEditor("New board", [
+      { name: "name", label: "Board name", required: true },
+      { name: "description", label: "Description (optional)", multiline: true }
+    ], async (data) => {
+      const board = await api("/api/boards", "POST", data);
+      return { boardId: board.id };
+    });
+    $("cancel").onclick = () => { if (!$("save").disabled) dialog.close(); };
+    dialog.oncancel = (event) => { if ($("save").disabled) event.preventDefault(); };
+
+    function connect() {
+      const protocol = location.protocol === "https:" ? "wss:" : "ws:";
+      const socket = new WebSocket(protocol + "//" + location.host + "/ws");
+      socket.onopen = () => {
+        $("status").textContent = "Live updates";
+        showError("error");
+        refresh();
+      };
+      socket.onmessage = () => refresh();
+      socket.onclose = () => {
+        $("status").textContent = "Reconnecting…";
+        setTimeout(connect, 2500);
+      };
+    }
+
+    refresh();
+    connect();
+  </script>
+</body>
+</html>
